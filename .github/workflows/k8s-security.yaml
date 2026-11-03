@@ -23,6 +23,11 @@ jobs:
           directory: apps/guestbook
           config: .kube-linter-config.yaml
 
+      - name: Inspect current official demo image manifests
+        shell: bash
+        run: |
+          docker buildx imagetools inspect docker.io/library/redis:7-alpine
+          docker buildx imagetools inspect docker.io/nginxinc/nginx-unprivileged:alpine
       - name: Verify pinned demo container images are published
         shell: bash
         run: |
