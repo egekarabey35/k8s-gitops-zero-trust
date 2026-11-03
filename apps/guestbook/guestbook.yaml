@@ -202,7 +202,9 @@ spec:
   - Ingress
   ingress:
   - from:
-    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: ingress-nginx
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
     ports:
     - protocol: TCP
       port: 8080
