@@ -1,0 +1,63 @@
+name: Kubernetes Kind workload smoke test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workload-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Create disposable Kubernetes cluster
+        uses: helm/kind-action@1544676c07bb3570fcb70166beaa07c4528fd4aa # v1.15.1
+        with:
+          cluster_name: zerotrust-ci
+          config: kind-config.yaml
+          wait: 120s
+
+      - name: Deploy restricted namespace and demo workloads
+        run: |
+          kubectl apply -f policies/namespace.yaml
+          kubectl apply -f apps/guestbook/guestbook.yaml
+
+      - name: Verify pod startup and Kubernetes admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'kubectl get pods -n production -o wide; kubectl describe pod -n production -l app=redis-backend; kubectl describe pod -n production -l app=frontend' ERR
+          kubectl rollout status deployment/redis-backend -n production --timeout=240s
+          kubectl rollout status deployment/frontend -n production --timeout=240s
+          kubectl get pods -n production
+
+          # A privileged workload must be rejected by Restricted Pod Security Admission.
+          if kubectl apply --dry-run=server -f - <<'EOF'
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: forbidden-privileged-pod
+            namespace: production
+          spec:
+            containers:
+              - name: demo
+                image: busybox:1.36
+                securityContext:
+                  privileged: true
+          EOF
+          then
+            echo "::error::Kubernetes allowed a privileged pod in a Restricted namespace"
+            exit 1
+          fi
+          echo "PASS: demo deployments ready and Restricted admission rejected privileged pod"
+
+      # Kind's default CNI does not enforce NetworkPolicy isolation.
+      # Packet-level network tests require Calico/Cilium in a separate integration environment.
