@@ -22,3 +22,12 @@ jobs:
         with:
           directory: apps/guestbook
           config: .kube-linter-config.yaml
+
+      - name: Verify pinned demo container images are published
+        shell: bash
+        run: |
+          set -euo pipefail
+          while read -r image; do
+            echo "Resolving image: ${image}"
+            docker manifest inspect "${image}" >/dev/null
+          done < <(awk '/^[[:space:]]*image:/{print $2}' apps/guestbook/guestbook.yaml)
