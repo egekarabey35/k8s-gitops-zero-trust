@@ -1,55 +1,64 @@
-# Kubernetes GitOps & Zero-Trust Infrastructure
+# Kubernetes GitOps and Network-Policy Security Lab
 
 ![Kubernetes GitOps Security & Linting](https://github.com/egekarabey35/k8s-gitops-zero-trust/actions/workflows/k8s-security.yaml/badge.svg)
 
-Production-grade Kubernetes architecture enforcing strict Zero-Trust Network Policies, Pod Security Standards (Restricted PSS), and continuous reconciliation via ArgoCD (GitOps).
+A Kubernetes security **reference project** demonstrating Argo CD GitOps reconciliation, Pod Security Admission labels, least-privilege container settings, and NetworkPolicy segmentation.
 
-## 📊 Security & Audit Metrics
+> This repository demonstrates security configuration and static checks. It is **not an independently audited production deployment**. Metrics such as "0% lateral movement", "under 2 ms latency", or "100% compliance" require controlled runtime measurement and are not asserted here.
 
-| Metric / Security Gate | Value / Result | Verification Method |
-| :--- | :--- | :--- |
-| **Lateral Movement Attack Surface** | **0% (Isolated)** | Evaluated via `default-deny-all` baseline |
-| **Unprivileged Pod Admission Rejection** | **< 100ms** | `PodSecurityAdmission` blocked privileged container |
-| **Authorized Microsegmentation Latency** | **< 2ms** | `frontend -> redis:6379` direct whitelist verified |
-| **CI/CD Shift-Left Compliance** | **100% Pass** | `kube-linter` gated zero privilege escalation violations |
-| **GitOps Drift Reconciliation** | **Automated** | ArgoCD self-heal and prune enabled |
+## Repository map
 
-> **Note on CI/CD Policy Tuning:** Linter scope is intentionally targeted to Zero-Trust / PSS-relevant hardening checks via an explicit include configuration. Operational hygiene rules (e.g., minimum replicas, probes, node affinity) are deliberately excluded to focus strictly on workload security boundaries.
+- [`apps/guestbook/guestbook.yaml`](apps/guestbook/guestbook.yaml) — two Deployment examples, Services, ServiceAccounts and allow-list NetworkPolicies.
+- [`policies/namespace.yaml`](policies/namespace.yaml) — `production` namespace labeled for Restricted Pod Security Admission.
+- [`policies/default-deny-networkpolicy.yaml`](policies/default-deny-networkpolicy.yaml) — deny-by-default policies and DNS egress to CoreDNS in `kube-system`.
+- [`bootstrap/root-application.yaml`](bootstrap/root-application.yaml) — Argo CD Application tracking this repository.
+- [`.kube-linter-config.yaml`](.kube-linter-config.yaml) — configured static checks.
+- [`.github/workflows/k8s-security.yaml`](.github/workflows/k8s-security.yaml) — GitHub Actions Kube-Linter job.
 
-## 🚀 Quickstart & Reproduction
+## What the configuration enforces when deployed correctly
 
-To reproduce this exact cluster and architecture locally:
+- **Pod security:** Kubernetes Restricted admission is requested for the `production` namespace. It prevents many privileged pod configurations when enforced by the cluster admission controller.
+- **Network segmentation:** A default-deny policy is paired with narrow exceptions for frontend-to-Redis, CoreDNS, and ingress from the `ingress-nginx` namespace.
+- **GitOps:** Argo CD's Application enables automated sync, prune and self-heal.
+- **CI:** Kube-Linter statically analyzes manifests on pushes and pull requests. [View actual workflow results](https://github.com/egekarabey35/k8s-gitops-zero-trust/actions/workflows/k8s-security.yaml).
+
+**NetworkPolicy warning:** A default Kind cluster does not necessarily enforce Kubernetes NetworkPolicies. Runtime isolation requires a compatible CNI (such as Calico or Cilium) configured for the local environment. A passing linter check alone does not prove packet filtering.
+
+## Local setup outline
+
+Prerequisites: `kind`, `kubectl`, and an appropriate NetworkPolicy-enforcing CNI installed/configured separately. For Argo CD, Internet access and sufficient cluster resources are required.
 
 ```bash
-# 1. Provision hardened local Kind cluster
+# Create the local cluster.
 kind create cluster --config kind-config.yaml --name zero-trust-cluster
 
-# 2. Install ArgoCD Engine
+# Configure namespace-level admission policy and deny-by-default rules.
+kubectl apply -f policies/namespace.yaml
+kubectl apply -f policies/default-deny-networkpolicy.yaml
+
+# Install Argo CD in its namespace.
 kubectl create namespace argocd
-kubectl apply -n argocd -f [https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml](https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml)
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 
-# 3. Bootstrap GitOps Application
-kubectl apply -f bootstrap/application.yaml
+# Apply the repository's actual Argo CD Application path.
+kubectl apply -f bootstrap/root-application.yaml
 ```
 
-## Architecture & Security Highlights
+The demo policies assume the cluster has a `kube-system` namespace with DNS pods labeled `k8s-app=kube-dns`. The ingress allowance assumes an `ingress-nginx` namespace exists; without an ingress controller, the sample frontend is intentionally not exposed externally.
 
-- **Pod Security Standards (Restricted):** Rejects privileged containers, root execution, and privilege escalation at namespace level.
-- **Zero-Trust Network Microsegmentation:** Default-Deny Ingress and Egress. Explicit whitelist allows only frontend pods to reach redis-backend on port 6379.
-- **GitOps Continuous Delivery:** Declarative sync managed by ArgoCD with automated self-healing.
-- **Automated Security Gate:** GitHub Actions pipeline running kube-linter to block insecure manifests before deployment.
+## Verification
 
-## 🧪 Verification Commands
-
-**Pod Security rejection test (Admission Control):**
 ```bash
-kubectl run privileged-test --image=busybox --restart=Never -n production --command -- sleep 60
-# Expected: Error from server (Forbidden): violates PodSecurity "restricted:latest"
+# Inspect policy objects and selected pods.
+kubectl get networkpolicy -n production
+kubectl describe networkpolicy -n production
+kubectl get pods -n production --show-labels
+
+# Inspect admission enforcement mode.
+kubectl get namespace production --show-labels
+
+# Inspect Argo CD sync state (after installing Argo CD).
+kubectl get applications -n argocd
 ```
 
-**Traffic whitelist test (NetworkPolicy Enforcement):**
-```bash
-FRONTEND_POD=$(kubectl get pod -l app=frontend -n production -o jsonpath="{.items[0].metadata.name}")
-kubectl exec -n production $FRONTEND_POD -- nc -zvw3 redis-backend 6379
-# Expected: redis-backend (10.96.255.153:6379) open
-```
+To validate actual ingress and egress isolation, run controlled traffic tests in a cluster with NetworkPolicy enforcement. A CI pass only confirms the configured **static** Kube-Linter checks, not an end-to-end attack simulation. The Nginx frontend and Redis backend are demonstration workloads; no real guestbook application functionality or benchmark results are implied.
