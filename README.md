@@ -46,6 +46,12 @@ kubectl apply -f bootstrap/root-application.yaml
 
 The demo policies assume the cluster has a `kube-system` namespace with DNS pods labeled `k8s-app=kube-dns`. The ingress allowance assumes an `ingress-nginx` namespace exists; without an ingress controller, the sample frontend is intentionally not exposed externally.
 
+## Verified cluster smoke test
+
+GitHub Actions also runs a [disposable Kind cluster smoke test](.github/workflows/kind-smoke.yml): it creates a real Kubernetes API server, applies the restricted namespace and demo manifests, waits for Redis/Nginx workloads to become Ready and confirms privileged pods are denied by Pod Security Admission. [View the latest workflow runs](https://github.com/egekarabey35/k8s-gitops-zero-trust/actions/workflows/kind-smoke.yml).
+
+Kind's default networking does not enforce NetworkPolicy, so this test establishes **Pod readiness and admission checks**, not packet-level microsegmentation. That must be tested with Calico or Cilium installed.
+
 ## Verification
 
 ```bash
