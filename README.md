@@ -68,3 +68,7 @@ kubectl get applications -n argocd
 ```
 
 To validate actual ingress and egress isolation, run controlled traffic tests in a cluster with NetworkPolicy enforcement. A CI pass only confirms the configured **static** Kube-Linter checks, not an end-to-end attack simulation. The Nginx frontend and Redis backend are demonstration workloads; no real guestbook application functionality or benchmark results are implied.
+
+## Verification evidence and troubleshooting
+
+See the [verification and runbook](docs/verification-and-runbook.md) for successful CI links, reviewed checks, limitations and diagnostic steps.
